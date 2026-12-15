@@ -125,29 +125,57 @@ pub fn parse_month_period(period: &str) -> Result<(i32, u32), ParseError> {
 
 /// Parses HMRC monthly XML; returns the period and raw (possibly duplicated) rates.
 pub fn parse_monthly_xml(bytes: &[u8]) -> Result<((i32, u32), Vec<ParsedRate>), ParseError> {
+    use quick_xml::XmlVersion;
     use quick_xml::events::Event;
 
     let text = std::str::from_utf8(bytes).map_err(|_| ParseError("XML is not UTF-8".into()))?;
     let mut reader = quick_xml::Reader::from_str(text);
-    reader.config_mut().trim_text(true);
 
     let mut period: Option<(i32, u32)> = None;
     let mut rates = Vec::new();
     let mut field: Option<&'static str> = None;
     let mut code: Option<[u8; 3]> = None;
     let mut rate: Option<(u64, u8)> = None;
+    let mut text_start = None;
 
     loop {
-        match reader.read_event() {
-            Err(e) => return err(format!("XML error: {e}")),
-            Ok(Event::Eof) => break,
-            Ok(Event::Start(el)) => match el.local_name().as_ref() {
+        let offset = text.len() - reader.get_ref().len();
+        let event = reader
+            .read_event()
+            .map_err(|e| ParseError(format!("XML error: {e}")))?;
+
+        // quick-xml emits references separately. Unescape each full text run
+        // so a reference cannot split a currency code or rate.
+        if matches!(event, Event::Text(_) | Event::GeneralRef(_)) {
+            text_start.get_or_insert(offset);
+            continue;
+        }
+        if let Some(raw) = text_start
+            .take()
+            .map(|start| text[start..offset].trim_matches([' ', '\t', '\r', '\n']))
+            .filter(|raw| !raw.is_empty())
+        {
+            let value = quick_xml::escape::unescape(raw)
+                .map_err(|e| ParseError(format!("bad text: {e}")))?;
+            match field {
+                Some("code") => code = Some(parse_code(&value)?),
+                Some("rate") => rate = Some(parse_rate_decimal(&value)?),
+                _ => {}
+            }
+        }
+
+        match event {
+            Event::Eof => break,
+            Event::Start(el) => match el.local_name().as_ref() {
                 b"exchangeRateMonthList" => {
                     for attr in el.attributes() {
                         let attr = attr.map_err(|e| ParseError(format!("bad attribute: {e}")))?;
                         if attr.key.as_ref() == b"Period" {
                             let value = attr
-                                .unescape_value()
+                                .decoded_and_normalized_value(
+                                    XmlVersion::Implicit1_0,
+                                    reader.decoder(),
+                                )
                                 .map_err(|e| ParseError(format!("bad Period: {e}")))?;
                             period = Some(parse_month_period(&value)?);
                         }
@@ -164,17 +192,7 @@ pub fn parse_monthly_xml(bytes: &[u8]) -> Result<((i32, u32), Vec<ParsedRate>), 
                 b"rateNew" => field = Some("rate"),
                 _ => field = None,
             },
-            Ok(Event::Text(t)) => {
-                let value = t
-                    .unescape()
-                    .map_err(|e| ParseError(format!("bad text: {e}")))?;
-                match field {
-                    Some("code") => code = Some(parse_code(&value)?),
-                    Some("rate") => rate = Some(parse_rate_decimal(&value)?),
-                    _ => {}
-                }
-            }
-            Ok(Event::End(el)) => {
+            Event::End(el) => {
                 if el.local_name().as_ref() == b"exchangeRate" {
                     let (Some(c), Some((mantissa, scale))) = (code.take(), rate.take()) else {
                         return err("exchangeRate record missing currencyCode or rateNew");
@@ -187,7 +205,7 @@ pub fn parse_monthly_xml(bytes: &[u8]) -> Result<((i32, u32), Vec<ParsedRate>), 
                 }
                 field = None;
             }
-            Ok(_) => {}
+            _ => {}
         }
     }
 
@@ -429,7 +447,7 @@ mod tests {
     fn monthly_xml_happy_path() {
         let xml = r#"<?xml version="1.0"?>
             <exchangeRateMonthList Period="01/Aug/2025 to 31/Aug/2025">
-              <exchangeRate><countryName>USA</countryName><currencyCode>USD</currencyCode><rateNew>1.3541</rateNew></exchangeRate>
+              <exchangeRate><countryName>USA</countryName><currencyCode>U&#83;D</currencyCode><rateNew>1&#46;3541</rateNew></exchangeRate>
               <exchangeRate><currencyCode>eur</currencyCode><rateNew>1.1547</rateNew></exchangeRate>
             </exchangeRateMonthList>"#;
         let ((year, month), rates) = parse_monthly_xml(xml.as_bytes()).unwrap();
@@ -446,6 +464,10 @@ mod tests {
             <exchangeRate><currencyCode>USD</currencyCode></exchangeRate>
             </exchangeRateMonthList>"#;
         assert!(parse_monthly_xml(missing_rate).is_err());
+        let invalid_reference = br#"<exchangeRateMonthList Period="01/Aug/2025 to 31/Aug/2025">
+            <exchangeRate><currencyCode>USD</currencyCode><rateNew>1&unknown;2</rateNew></exchangeRate>
+            </exchangeRateMonthList>"#;
+        assert!(parse_monthly_xml(invalid_reference).is_err());
     }
 
     #[test]

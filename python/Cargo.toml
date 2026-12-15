@@ -19,7 +19,7 @@ doctest = false
 
 [dependencies]
 hmrc-rates = { path = "..", features = ["http"] }
-pyo3 = { version = "0.29", features = ["abi3-py310", "chrono", "rust_decimal"] }
+pyo3 = { version = "0.30", features = ["abi3-py310", "chrono", "rust_decimal"] }
 chrono = { workspace = true }
 rust_decimal = { workspace = true }
 

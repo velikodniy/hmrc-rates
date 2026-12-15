@@ -197,16 +197,7 @@ impl PyYearEnd {
 }
 
 /// A three-letter currency code as published by HMRC (not always ISO 4217).
-#[pyclass(
-    name = "Currency",
-    module = "hmrc_rates",
-    frozen,
-    eq,
-    ord,
-    hash,
-    str,
-    skip_from_py_object
-)]
+#[pyclass(name = "Currency", module = "hmrc_rates", frozen, eq, ord, hash, str)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct PyCurrency(hmrc_rates::Currency);
 
@@ -281,15 +272,7 @@ impl PyRateType {
 }
 
 /// The period a rate or table applies to.
-#[pyclass(
-    name = "Period",
-    module = "hmrc_rates",
-    frozen,
-    eq,
-    hash,
-    str,
-    skip_from_py_object
-)]
+#[pyclass(name = "Period", module = "hmrc_rates", frozen, eq, hash, str)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 struct PyPeriod(hmrc_rates::Period);
 
@@ -397,7 +380,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Amount {
 }
 
 /// A resolved rate: currency units per £1, exact `decimal.Decimal` arithmetic.
-#[pyclass(name = "Rate", module = "hmrc_rates", frozen, eq, skip_from_py_object)]
+#[pyclass(name = "Rate", module = "hmrc_rates", frozen, eq)]
 #[derive(Copy, Clone, PartialEq, Eq)]
 struct PyRate(hmrc_rates::Rate);
 

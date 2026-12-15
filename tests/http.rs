@@ -58,7 +58,7 @@ fn refreshed_fetches_new_months_and_caches_verbatim() {
         rates.monthly_rate("USD", next).unwrap().units_per_gbp(),
         dec!(9.9999)
     );
-    next_mock.assert_hits(1);
+    next_mock.assert_calls(1);
 
     // The response body was cached byte-for-byte under the upstream name
     let cached = std::fs::read(cache.path().join(format!("monthly_xml_{next}.xml"))).unwrap();
@@ -84,7 +84,7 @@ fn second_refresh_within_ttl_hits_cache_not_network() {
         again.monthly_rate("USD", next).unwrap().units_per_gbp(),
         dec!(8.8888)
     );
-    next_mock.assert_hits(1); // second run served from the fresh cache
+    next_mock.assert_calls(1); // second run served from the fresh cache
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn stale_amendable_cache_is_refetched_and_replaced() {
         rates.monthly_rate("USD", next).unwrap().units_per_gbp(),
         dec!(7.0002)
     );
-    amended.assert_hits(1);
+    amended.assert_calls(1);
     // Cache now holds the amended copy
     let cached = std::fs::read(&path).unwrap();
     assert!(String::from_utf8(cached).unwrap().contains("7.0002"));
